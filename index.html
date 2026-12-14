@@ -257,6 +257,7 @@ html,body{max-width:100%;overflow-x:hidden}
 .region{min-width:0;overflow:hidden}
 .hero h1{text-wrap:balance}
 @media(max-width:600px){.tabs{height:calc(66px + env(safe-area-inset-bottom));padding-bottom:env(safe-area-inset-bottom)}.shell{padding-bottom:calc(74px + env(safe-area-inset-bottom))}.page{padding-bottom:calc(90px + env(safe-area-inset-bottom))}}
+.day-swipe{touch-action:pan-y pinch-zoom}.swipe-hint{text-align:center;font-size:12px;opacity:.72;margin:8px 0 12px}.day-swipe.swipe-next{animation:dayNext .22s ease-out}.day-swipe.swipe-prev{animation:dayPrev .22s ease-out}@keyframes dayNext{from{transform:translateX(22px);opacity:.65}to{transform:none;opacity:1}}@keyframes dayPrev{from{transform:translateX(-22px);opacity:.65}to{transform:none;opacity:1}}@media(prefers-reduced-motion:reduce){.day-swipe{animation:none!important}}
 </style>
 </head>
 <body>
@@ -458,8 +459,8 @@ function nextHTML(){const n=nextEvent();return n?`<button class="next" data-act=
 const VIEWS={};
 VIEWS.home=()=>`<header class="hero"><div class="hero-photo"><img src="${IMG.hero}" alt="꽃과 등으로 장식된 하노이 거리를 지나는 기차 일러스트"></div><div class="hero-text"><p class="hero-dates">2026. 12. 17 – 12. 26, 10일</p><h1>하노이 · 사파 · 닌빈<br>여행 가이드북</h1><p class="hero-tag">도시의 매력, 산악의 풍경, 자연의 절경을 한 번에</p>${statusHTML()}</div></header>${nextHTML()}
 <div class="page"><div class="regions">${Object.keys(REGION_NAME).map(k=>`<button class="region" data-act="region" data-k="${k}"><img src="${photoOf(k)}" alt=""><span><b>${REGION_NAME[k]}</b><small>${REGION_EN[k]}</small></span></button>`).join('')}</div>
-<h2 class="sub" style="margin-top:28px">여행 일정</h2>${railHTML()}${dayHTML(false)}<button class="morelink" data-act="go" data-p="schedule">종류별로 보기</button></div>`;
-VIEWS.schedule=()=>`<div class="page"><h1 class="ptitle">여행 일정</h1><p class="plead">정거장을 눌러 날짜를 고르세요.</p>${railHTML()}${dayHTML(true)}</div>`;
+<h2 class="sub" style="margin-top:28px">여행 일정</h2>${railHTML()}<p class="swipe-hint">‹ 좌우로 밀어 날짜 이동 ›</p><section class="day-swipe">${dayHTML(false)}</section><button class="morelink" data-act="go" data-p="schedule">종류별로 보기</button></div>`;
+VIEWS.schedule=()=>`<div class="page"><h1 class="ptitle">여행 일정</h1><p class="plead">날짜를 누르거나 일정을 좌우로 밀어 이동하세요.</p>${railHTML()}<p class="swipe-hint">‹ 좌우로 밀어 날짜 이동 ›</p><section class="day-swipe">${dayHTML(true)}</section></div>`;
 
 /* ---------- Guides / places ---------- */
 function guideDays(g){const s=new Set();events.forEach(x=>{if(guidesFor(x).includes(g))s.add(x.day)});return[...s].sort((a,b)=>a-b)}
@@ -613,6 +614,15 @@ document.addEventListener('submit',e=>{const t=e.target;
  if(t.id==='checkForm'){e.preventDefault();const v=$('#checkInput').value.trim();if(!v)return;checks.push({t:v,done:false});store.set(KEY.checks,checks);render();$('#checkInput').focus()}
  else if(t.id==='expForm'){e.preventDefault();const title=$('#xTitle').value.trim(),vnd=+$('#xVnd').value;if(!title||!(vnd>0)){toast('내용과 금액을 입력하세요.');return}expenses.push({id:'x'+Date.now(),day:+$('#xDay').value,title,vnd});store.set(KEY.exp,expenses);render()}
 });
+
+/* Date swipe: delegated listeners survive render and Firebase updates. */
+let dayGesture=null,swipeClickUntil=0;
+const swipeMain=document.getElementById('main');
+swipeMain.addEventListener('touchstart',e=>{dayGesture=null;if(e.touches.length!==1||!['home','schedule'].includes(S.page)||document.querySelector('dialog[open]')||!e.target.closest('.day-swipe')||e.target.closest('input,textarea,select,button,a,[contenteditable=true],.chips'))return;const t=e.touches[0];if(t.clientX<24||t.clientX>innerWidth-24)return;dayGesture={x:t.clientX,y:t.clientY,id:t.identifier,day:S.day,page:S.page,vertical:false};},{passive:true});
+swipeMain.addEventListener('touchmove',e=>{if(!dayGesture)return;if(e.touches.length!==1){dayGesture=null;return;}const t=e.touches[0],dx=Math.abs(t.clientX-dayGesture.x),dy=Math.abs(t.clientY-dayGesture.y);if(dy>15&&dy>dx)dayGesture.vertical=true;},{passive:true});
+swipeMain.addEventListener('touchcancel',()=>{dayGesture=null;},{passive:true});
+swipeMain.addEventListener('touchend',e=>{const g=dayGesture;dayGesture=null;if(!g||g.vertical||e.touches.length||g.day!==S.day||g.page!==S.page)return;const t=Array.from(e.changedTouches).find(t=>t.identifier===g.id);if(!t)return;const dx=t.clientX-g.x,dy=t.clientY-g.y;if(Math.abs(dx)<65||Math.abs(dx)<Math.abs(dy)*1.6)return;const next=S.day+(dx<0?1:-1);if(next<0||next>=dates.length)return;swipeClickUntil=Date.now()+350;S.day=next;render();const section=swipeMain.querySelector('.day-swipe');if(section){section.classList.add(dx<0?'swipe-next':'swipe-prev');if(section.getBoundingClientRect().top<0)section.scrollIntoView({block:'start'});}},{passive:true});
+swipeMain.addEventListener('click',e=>{if(Date.now()<swipeClickUntil){e.preventDefault();e.stopImmediatePropagation();}},true);
 
 /* ---------- Start ---------- */
 go(location.hash.slice(1)||'home',{silent:true});refreshWx();
